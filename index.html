@@ -1268,9 +1268,10 @@
                     </div>
                     <p id="analisis-soal-info" class="text-sm text-slate-500 mt-4">Pilih kelas dan mata pelajaran untuk melihat analisis.</p>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     <div class="bg-white rounded-xl border border-slate-200 p-4"><p class="text-sm text-slate-500">Butir soal dianalisis</p><p id="analisis-total-butir" class="text-2xl font-bold text-slate-800 mt-1">0</p></div>
                     <div class="bg-white rounded-xl border border-emerald-200 p-4"><p class="text-sm text-slate-500">Jawaban benar</p><p id="analisis-total-benar" class="text-2xl font-bold text-emerald-700 mt-1">0</p></div>
+                    <div class="bg-white rounded-xl border border-amber-200 p-4"><p class="text-sm text-slate-500">Jawaban parsial</p><p id="analisis-total-parsial" class="text-2xl font-bold text-amber-700 mt-1">0</p></div>
                     <div class="bg-white rounded-xl border border-rose-200 p-4"><p class="text-sm text-slate-500">Jawaban salah</p><p id="analisis-total-salah" class="text-2xl font-bold text-rose-700 mt-1">0</p></div>
                 </div>
                 <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
@@ -2272,45 +2273,50 @@
             if (theadRow) {
                 theadRow.innerHTML = "";
                 const headers = individual
-                    ? ["No.", "Nama Siswa", "Kelas", "Mata Pelajaran", "Soal", "Tipe", "Jawaban Siswa", "Status"]
-                    : ["No.", "Kelas", "Mata Pelajaran", "Soal", "Tipe", "Benar", "Salah", "% Benar", "% Salah"];
+                    ? ["No.", "Nama Siswa", "Kelas", "Mata Pelajaran", "Soal", "Tipe", "Jawaban Siswa", "Status", "Rincian Skor"]
+                    : ["No.", "Kelas", "Mata Pelajaran", "Soal", "Tipe", "Benar", "Parsial", "Salah", "% Benar", "% Parsial", "% Salah", "% Skor"];
                 headers.forEach(function(h) { const th=document.createElement("th"); th.className="p-3 font-semibold"; th.textContent=h; theadRow.appendChild(th); });
             }
             const totalBenar = individual
                 ? cacheAnalisisButirSoalAdmin.filter(x => String(x.status || "") === "Benar").length
                 : cacheAnalisisButirSoalAdmin.reduce((sum,x) => sum + Number(x.benar || 0), 0);
+            const totalParsial = individual
+                ? cacheAnalisisButirSoalAdmin.filter(x => String(x.status || "") === "Parsial").length
+                : cacheAnalisisButirSoalAdmin.reduce((sum,x) => sum + Number(x.parsial || 0), 0);
             const totalSalah = individual
-                ? cacheAnalisisButirSoalAdmin.filter(x => String(x.status || "") !== "Benar").length
+                ? cacheAnalisisButirSoalAdmin.filter(x => String(x.status || "") === "Salah" || !["Benar","Parsial"].includes(String(x.status || ""))).length
                 : cacheAnalisisButirSoalAdmin.reduce((sum,x) => sum + Number(x.salah || 0), 0);
             document.getElementById("analisis-total-butir").textContent = cacheAnalisisButirSoalAdmin.length;
             document.getElementById("analisis-total-benar").textContent = totalBenar;
+            document.getElementById("analisis-total-parsial").textContent = totalParsial;
             document.getElementById("analisis-total-salah").textContent = totalSalah;
             const info = document.getElementById("analisis-soal-info");
             info.textContent = cacheAnalisisButirSoalAdmin.length
                 ? (individual
-                    ? "Analisis jawaban individu: " + (cacheAnalisisButirSoalAdmin[0].nama || "siswa") + ". Ditampilkan jawaban per soal."
-                    : "Dianalisis " + cacheAnalisisButirSoalAdmin.length + " butir soal dari data jawaban siswa yang tersedia.")
+                    ? "Analisis jawaban individu: " + (cacheAnalisisButirSoalAdmin[0].nama || "siswa") + ". Nilai parsial ditampilkan terpisah dari benar dan salah."
+                    : "Dianalisis " + cacheAnalisisButirSoalAdmin.length + " butir soal. Nilai parsial dihitung terpisah dan kontribusinya tercermin pada % Skor.")
                 : "Belum ada data analisis per butir untuk filter ini. Data akan mulai tercatat setelah siswa mengumpulkan ujian menggunakan versi backend yang diperbarui.";
-            const emptyCols = individual ? 8 : 9;
+            const emptyCols = individual ? 9 : 12;
             if (!cacheAnalisisButirSoalAdmin.length) {
                 tbody.innerHTML = '<tr><td colspan="' + emptyCols + '" class="p-8 text-center text-slate-500">Belum ada data analisis untuk pilihan kelas, mata pelajaran, dan siswa ini.</td></tr>';
                 return;
             }
             cacheAnalisisButirSoalAdmin.forEach(function(item,index) {
                 const tr=document.createElement("tr");
-                tr.className = String(item.status || "") === "Benar" ? "hover:bg-emerald-50" : (Number(item.persenSalah) >= 50 || individual ? "bg-rose-50 hover:bg-rose-100" : "hover:bg-slate-50");
+                tr.className = String(item.status || "") === "Benar" ? "hover:bg-emerald-50" : (String(item.status || "") === "Parsial" ? "bg-amber-50 hover:bg-amber-100" : (Number(item.persenSalah) >= 50 || individual ? "bg-rose-50 hover:bg-rose-100" : "hover:bg-slate-50"));
                 let cells;
                 if (individual) {
-                    cells=[index+1,item.nama,item.kelas,item.mapel,"Soal "+item.idSoal+": "+item.pertanyaan,item.tipe,item.jawabanSiswa || "(Tidak dijawab)",item.status || "-"];
+                    cells=[index+1,item.nama,item.kelas,item.mapel,"Soal "+item.idSoal+": "+item.pertanyaan,item.tipe,item.jawabanSiswa || "(Tidak dijawab)",item.status || "-",item.keteranganSkor || (Number(item.persenSkor||0)+"%")];
                 } else {
-                    cells=[index+1,item.kelas,item.mapel,"Soal "+item.idSoal+": "+item.pertanyaan,item.tipe,item.benar,item.salah,(item.persenBenar||0)+"%",(item.persenSalah||0)+"%"];
+                    cells=[index+1,item.kelas,item.mapel,"Soal "+item.idSoal+": "+item.pertanyaan,item.tipe,item.benar,item.parsial,item.salah,(item.persenBenar||0)+"%",(item.persenParsial||0)+"%",(item.persenSalah||0)+"%",(item.persenSkor||0)+"%"];
                 }
                 cells.forEach(function(value,i) {
                     const td=document.createElement("td");
                     td.className="p-3 "+((individual ? i===4 : i===3)?"min-w-[280px] whitespace-normal":"whitespace-nowrap");
                     td.textContent=value==null?"":String(value);
-                    if (individual && i===7) td.className += String(item.status)==="Benar" ? " text-emerald-700 font-semibold" : " text-rose-700 font-semibold";
-                    if (!individual && i===6 && Number(item.salah)>0) td.className+=" text-rose-700 font-semibold";
+                    if (individual && i===7) td.className += String(item.status)==="Benar" ? " text-emerald-700 font-semibold" : (String(item.status)==="Parsial" ? " text-amber-700 font-semibold" : " text-rose-700 font-semibold");
+                    if (!individual && i===6 && Number(item.parsial)>0) td.className+=" text-amber-700 font-semibold";
+                    if (!individual && i===7 && Number(item.salah)>0) td.className+=" text-rose-700 font-semibold";
                     tr.appendChild(td);
                 });
                 tbody.appendChild(tr);
@@ -2323,7 +2329,7 @@
             const individual = (document.getElementById("filter-analisis-siswa").value || "Semua Siswa") !== "Semua Siswa";
             const rows=cacheAnalisisButirSoalAdmin.map(function(x,i){
                 if (individual) return {"No.":i+1,"Nama Siswa":x.nama,"Kelas":x.kelas,"Mata Pelajaran":x.mapel,"ID Soal":x.idSoal,"Pertanyaan":x.pertanyaan,"Tipe":x.tipe,"Jawaban Siswa":x.jawabanSiswa,"Status":x.status};
-                return {"No.":i+1,"Kelas":x.kelas,"Mata Pelajaran":x.mapel,"ID Soal":x.idSoal,"Pertanyaan":x.pertanyaan,"Tipe":x.tipe,"Jumlah Benar":x.benar,"Jumlah Salah":x.salah,"Persen Benar":(x.persenBenar||0)+"%","Persen Salah":(x.persenSalah||0)+"%"};
+                return {"No.":i+1,"Kelas":x.kelas,"Mata Pelajaran":x.mapel,"ID Soal":x.idSoal,"Pertanyaan":x.pertanyaan,"Tipe":x.tipe,"Jumlah Benar":x.benar,"Jumlah Parsial":x.parsial,"Jumlah Salah":x.salah,"Persen Benar":(x.persenBenar||0)+"%","Persen Parsial":(x.persenParsial||0)+"%","Persen Salah":(x.persenSalah||0)+"%","Persen Skor":(x.persenSkor||0)+"%"};
             });
             const ws=XLSX.utils.json_to_sheet(rows); ws["!cols"]=[{wch:6},{wch:12},{wch:26},{wch:12},{wch:60},{wch:12},{wch:14},{wch:14},{wch:14},{wch:14}];
             const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Analisis Butir Soal");
@@ -3799,7 +3805,8 @@
                                     <p class="text-6xl font-black text-blue-600 mb-2">${response.nilai}</p>
                                     <div class="flex justify-center space-x-4 text-sm font-medium mt-4">
                                         <div class="text-emerald-600"><span class="font-bold">${response.benar}</span> Benar</div>
-                                        <div class="text-red-500"><span class="font-bold">${response.salah}</span> Salah</div>
+                                        <div class="text-amber-600"><span class="font-bold">${response.parsial || 0}</span> Parsial</div>
+                                        <div class="text-red-500"><span class="font-bold">${Math.max(0, Number(response.salah || 0) - Number(response.parsial || 0))}</span> Salah</div>
                                     </div>
                                 </div>
                                 <button onclick="logoutAplikasi()" class="bg-slate-800 hover:bg-slate-900 text-white px-8 py-3 rounded-xl font-medium transition shadow-lg">Keluar Aplikasi</button>
