@@ -3775,49 +3775,169 @@
             showAlert('Selesai Ujian', msg, true, 'akhiriUjian(false)');
         }
 
+        function buatIdPengirimanCBT_() {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID().replace(/-/g, '');
+            return 'cbt' + Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+        }
+
+        function tampilkanHasilUjianCBT_(response) {
+            localStorage.removeItem('cbt_state_' + currUser.nisn);
+            localStorage.removeItem('cbt_submission_pending_' + currUser.nisn);
+            hapusSessionLokal(currUser.nisn);
+            hapusUserSessionTerakhir();
+            document.getElementById('view-siswa').innerHTML = `
+                <div class="flex-1 flex flex-col items-center justify-center p-8 text-center bg-white">
+                    <div class="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-6 shadow-sm">
+                        <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                    </div>
+                    <h2 class="text-3xl font-bold text-slate-800 mb-2">Ujian Selesai!</h2>
+                    <p class="text-slate-500 max-w-md mb-8">Jawaban Anda telah selesai dinilai dan tersimpan di dalam sistem.</p>
+                    <div class="bg-slate-50 border border-slate-200 p-6 rounded-2xl w-full max-w-sm mb-8 shadow-sm">
+                        <p class="text-sm text-slate-500 uppercase tracking-wider font-semibold mb-1">Skor Akhir Anda</p>
+                        <p class="text-6xl font-black text-blue-600 mb-2">${response.nilai}</p>
+                        <div class="flex justify-center space-x-4 text-sm font-medium mt-4">
+                            <div class="text-emerald-600"><span class="font-bold">${response.benar}</span> Benar</div>
+                            <div class="text-amber-600"><span class="font-bold">${response.parsial || 0}</span> Parsial</div>
+                            <div class="text-red-500"><span class="font-bold">${Math.max(0, Number(response.salah || 0) - Number(response.parsial || 0))}</span> Salah</div>
+                        </div>
+                    </div>
+                    <button onclick="logoutAplikasi()" class="bg-slate-800 hover:bg-slate-900 text-white px-8 py-3 rounded-xl font-medium transition shadow-lg">Keluar Aplikasi</button>
+                </div>`;
+        }
+
+        function tampilkanMenungguAntreanCBT_(pesan) {
+            const area = document.getElementById('view-siswa');
+            if (!area) return;
+            area.innerHTML = `
+                <div class="flex-1 min-h-screen flex flex-col items-center justify-center p-6 text-center bg-slate-50">
+                    <div class="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mb-5"></div>
+                    <h2 class="text-2xl font-bold text-slate-800 mb-2">Jawaban Sedang Diproses</h2>
+                    <p class="text-slate-600 max-w-lg mb-3">${pesan || 'Jawaban sudah diterima server. Mohon jangan menutup halaman ini sampai hasil penilaian muncul.'}</p>
+                    <p class="text-sm text-slate-500">Anda tidak perlu mengirim jawaban berulang kali. Sistem akan memeriksa status secara otomatis.</p>
+                    <button id="cbt-retry-send" onclick="ulangKirimAntreanCBT_()" class="hidden mt-5 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl font-semibold">Periksa / Kirim Ulang dengan Aman</button>
+                </div>`;
+        }
+
+        function pantauAntreanJawabanCBT_(submissionId, nisn) {
+            google.script.run
+                .withSuccessHandler(function(res) {
+                    if (!res || !res.status || !res.ditemukan) {
+                        setTimeout(function(){ pantauAntreanJawabanCBT_(submissionId, nisn); }, 4000);
+                        return;
+                    }
+                    if (res.antrean === 'BERHASIL') {
+                        tampilkanHasilUjianCBT_(res.hasil || {});
+                    } else if (res.antrean === 'GAGAL') {
+                        tampilkanMenungguAntreanCBT_(res.pesan || 'Antrean mengalami kendala. Silakan tekan tombol pemeriksaan/pengiriman ulang atau hubungi pengawas.');
+                        const btn = document.getElementById('cbt-retry-send');
+                        if (btn) btn.classList.remove('hidden');
+                    } else {
+                        tampilkanMenungguAntreanCBT_('Status: ' + res.antrean + '. Jawaban Anda sudah tercatat.');
+                        setTimeout(function(){ pantauAntreanJawabanCBT_(submissionId, nisn); }, 4000);
+                    }
+                })
+                .withFailureHandler(function() {
+                    tampilkanMenungguAntreanCBT_('Koneksi pemeriksaan sedang terganggu. Jawaban tetap disimpan di perangkat dan akan diperiksa kembali.');
+                    setTimeout(function(){ pantauAntreanJawabanCBT_(submissionId, nisn); }, 6000);
+                })
+                .cekStatusPengiriman(submissionId, nisn);
+        }
+
+        function kirimPayloadAntreanCBT_(pending) {
+            if (!pending || !pending.payload || !pending.submissionId) return;
+            tampilkanMenungguAntreanCBT_('Mengirim jawaban ke server dan memastikan kiriman tercatat...');
+            const payload = Object.assign({}, pending.payload, {submissionId: pending.submissionId});
+            google.script.run
+                .withSuccessHandler(function(response) {
+                    if (response && response.status && response.diterima) {
+                        pending.submissionId = response.submissionId || pending.submissionId;
+                        localStorage.setItem('cbt_submission_pending_' + pending.payload.nisn, JSON.stringify(pending));
+                        tampilkanMenungguAntreanCBT_(response.pesan || 'Jawaban sudah diterima server. Menunggu proses penilaian.');
+                        pantauAntreanJawabanCBT_(pending.submissionId, pending.payload.nisn);
+                    } else {
+                        tampilkanMenungguAntreanCBT_((response && response.pesan) || 'Server belum mengonfirmasi penerimaan jawaban.');
+                        const btn = document.getElementById('cbt-retry-send');
+                        if (btn) btn.classList.remove('hidden');
+                    }
+                })
+                .withFailureHandler(function(err) {
+                    tampilkanMenungguAntreanCBT_('Koneksi terputus sebelum penerimaan dapat dikonfirmasi. Jawaban masih tersimpan di perangkat. Tekan tombol untuk mencoba kembali.');
+                    const btn = document.getElementById('cbt-retry-send');
+                    if (btn) btn.classList.remove('hidden');
+                })
+                .simpanJawaban(payload);
+        }
+
+        function ulangKirimAntreanCBT_() {
+            try {
+                const raw = localStorage.getItem('cbt_submission_pending_' + (currUser.nisn || ''));
+                if (!raw) return showAlert('Data pengiriman', 'Salinan pengiriman tidak ditemukan pada perangkat ini. Hubungi pengawas.');
+                pulihkanPengirimanTertundaCBT_(JSON.parse(raw), true);
+            } catch (e) { showAlert('Data pengiriman', 'Data pengiriman lokal tidak dapat dibaca. Hubungi pengawas.'); }
+        }
+
+        function pulihkanPengirimanTertundaCBT_(pending, forceRetry) {
+            if (!pending || !pending.payload || !pending.submissionId) return false;
+            currUser = pending.payload;
+            tampilkanMenungguAntreanCBT_('Memeriksa apakah jawaban sebelumnya sudah diterima server...');
+            google.script.run
+                .withSuccessHandler(function(res) {
+                    if (res && res.status && res.ditemukan) {
+                        pending.submissionId = res.submissionId || pending.submissionId;
+                        localStorage.setItem('cbt_submission_pending_' + pending.payload.nisn, JSON.stringify(pending));
+                        if (res.antrean === 'GAGAL') {
+                            if (forceRetry) {
+                                kirimPayloadAntreanCBT_(pending);
+                            } else {
+                                tampilkanMenungguAntreanCBT_(res.pesan || 'Pengiriman perlu dicoba kembali.');
+                                const btn = document.getElementById('cbt-retry-send');
+                                if (btn) btn.classList.remove('hidden');
+                            }
+                        } else {
+                            pantauAntreanJawabanCBT_(pending.submissionId, pending.payload.nisn);
+                        }
+                    } else {
+                        // Jika permintaan awal terputus sebelum antrean tercatat,
+                        // kirim ulang menggunakan ID yang sama agar tetap idempoten.
+                        kirimPayloadAntreanCBT_(pending);
+                    }
+                })
+                .withFailureHandler(function() {
+                    tampilkanMenungguAntreanCBT_('Belum dapat menghubungi server untuk memeriksa kiriman. Mencoba kembali otomatis.');
+                    setTimeout(function(){ pulihkanPengirimanTertundaCBT_(pending); }, 6000);
+                })
+                .cekStatusPengiriman(pending.submissionId, pending.payload.nisn);
+            return true;
+        }
+
         function akhiriUjian(waktuHabis) {
+            if (window.cbtSedangMengirim) return;
+            window.cbtSedangMengirim = true;
             isUjianAktif = false;
             clearInterval(timerInterval);
             if (cheatTimerInterval) clearInterval(cheatTimerInterval);
-            
             if (waktuHabis) showAlert('Waktu Habis / Dihentikan', 'Waktu ujian telah berakhir atau terjadi pelanggaran. Jawaban dikirim otomatis.');
-            
             const payload = { nisn: currUser.nisn, nama: currUser.nama, kelas: currUser.kelas, sesi: currUser.sesi, jawaban: jawabanSiswa, sessionToken: currUser.sessionToken };
-
-            showLoading('Menyimpan dan Menilai Jawaban Anda...');
-            google.script.run
-                .withSuccessHandler(function(response) {
-                    hideLoading();
-                    if(response.status) {
-                        localStorage.removeItem('cbt_state_' + currUser.nisn);
-                        hapusSessionLokal(currUser.nisn);
-                        hapusUserSessionTerakhir();
-                        document.getElementById('view-siswa').innerHTML = `
-                            <div class="flex-1 flex flex-col items-center justify-center p-8 text-center bg-white">
-                                <div class="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-6 shadow-sm">
-                                    <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                                </div>
-                                <h2 class="text-3xl font-bold text-slate-800 mb-2">Ujian Selesai!</h2>
-                                <p class="text-slate-500 max-w-md mb-8">Terima kasih. Jawaban Anda telah berhasil disimpan ke dalam sistem.</p>
-                                
-                                <div class="bg-slate-50 border border-slate-200 p-6 rounded-2xl w-full max-w-sm mb-8 shadow-sm">
-                                    <p class="text-sm text-slate-500 uppercase tracking-wider font-semibold mb-1">Skor Akhir Anda</p>
-                                    <p class="text-6xl font-black text-blue-600 mb-2">${response.nilai}</p>
-                                    <div class="flex justify-center space-x-4 text-sm font-medium mt-4">
-                                        <div class="text-emerald-600"><span class="font-bold">${response.benar}</span> Benar</div>
-                                        <div class="text-amber-600"><span class="font-bold">${response.parsial || 0}</span> Parsial</div>
-                                        <div class="text-red-500"><span class="font-bold">${Math.max(0, Number(response.salah || 0) - Number(response.parsial || 0))}</span> Salah</div>
-                                    </div>
-                                </div>
-                                <button onclick="logoutAplikasi()" class="bg-slate-800 hover:bg-slate-900 text-white px-8 py-3 rounded-xl font-medium transition shadow-lg">Keluar Aplikasi</button>
-                            </div>
-                        `;
-                    } else showAlert('Error', 'Gagal menyimpan jawaban: ' + response.pesan);
-                }).simpanJawaban(payload);
+            const pending = { submissionId: buatIdPengirimanCBT_(), payload: payload, dibuat: new Date().toISOString() };
+            // Simpan salinan sebelum jaringan dipanggil; retry selalu memakai ID yang sama.
+            localStorage.setItem('cbt_submission_pending_' + currUser.nisn, JSON.stringify(pending));
+            kirimPayloadAntreanCBT_(pending);
         }
+
         // Pulihkan sesi otomatis setelah refresh/reload. Password tidak disimpan.
         window.addEventListener('load', function() {
-            setTimeout(function() { pulihkanSessionOtomatis(false); }, 250);
+            setTimeout(function() {
+                try {
+                    const username = ambilUserSessionTerakhir();
+                    const rawPending = username ? localStorage.getItem('cbt_submission_pending_' + username) : '';
+                    const pending = rawPending ? JSON.parse(rawPending) : null;
+                    if (pending && pending.submissionId && pending.payload) {
+                        pulihkanPengirimanTertundaCBT_(pending);
+                        return;
+                    }
+                } catch (e) { console.warn('Pemulihan pengiriman tertunda gagal dibaca:', e); }
+                pulihkanSessionOtomatis(false);
+            }, 250);
         });
     </script>
 </body>
