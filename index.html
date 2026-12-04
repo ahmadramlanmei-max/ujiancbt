@@ -3828,6 +3828,7 @@
                     if (res.antrean === 'BERHASIL') {
                         tampilkanHasilUjianCBT_(res.hasil || {});
                     } else if (res.antrean === 'GAGAL') {
+                        window.cbtSedangMengirim = false;
                         tampilkanMenungguAntreanCBT_(res.pesan || 'Antrean mengalami kendala. Silakan tekan tombol pemeriksaan/pengiriman ulang atau hubungi pengawas.');
                         const btn = document.getElementById('cbt-retry-send');
                         if (btn) btn.classList.remove('hidden');
@@ -3855,12 +3856,16 @@
                         tampilkanMenungguAntreanCBT_(response.pesan || 'Jawaban sudah diterima server. Menunggu proses penilaian.');
                         pantauAntreanJawabanCBT_(pending.submissionId, pending.payload.nisn);
                     } else {
+                        // Server belum menerima paket: izinkan mencoba kembali tanpa refresh.
+                        window.cbtSedangMengirim = false;
                         tampilkanMenungguAntreanCBT_((response && response.pesan) || 'Server belum mengonfirmasi penerimaan jawaban.');
                         const btn = document.getElementById('cbt-retry-send');
                         if (btn) btn.classList.remove('hidden');
                     }
                 })
                 .withFailureHandler(function(err) {
+                    // Gangguan jaringan tidak boleh mengunci tombol sampai halaman di-refresh.
+                    window.cbtSedangMengirim = false;
                     tampilkanMenungguAntreanCBT_('Koneksi terputus sebelum penerimaan dapat dikonfirmasi. Jawaban masih tersimpan di perangkat. Tekan tombol untuk mencoba kembali.');
                     const btn = document.getElementById('cbt-retry-send');
                     if (btn) btn.classList.remove('hidden');
@@ -3869,6 +3874,7 @@
         }
 
         function ulangKirimAntreanCBT_() {
+            window.cbtSedangMengirim = false;
             try {
                 const raw = localStorage.getItem('cbt_submission_pending_' + (currUser.nisn || ''));
                 if (!raw) return showAlert('Data pengiriman', 'Salinan pengiriman tidak ditemukan pada perangkat ini. Hubungi pengawas.');
@@ -3911,16 +3917,48 @@
         }
 
         function akhiriUjian(waktuHabis) {
+            // Cegah klik ganda, tetapi buka kembali kunci jika server belum menerima kiriman.
             if (window.cbtSedangMengirim) return;
             window.cbtSedangMengirim = true;
+
+            if (!currUser || !currUser.nisn || !currUser.sessionToken) {
+                window.cbtSedangMengirim = false;
+                showAlert('Sesi Tidak Valid', 'Sesi siswa tidak ditemukan. Silakan login kembali.');
+                return;
+            }
+
             isUjianAktif = false;
             clearInterval(timerInterval);
             if (cheatTimerInterval) clearInterval(cheatTimerInterval);
-            if (waktuHabis) showAlert('Waktu Habis / Dihentikan', 'Waktu ujian telah berakhir atau terjadi pelanggaran. Jawaban dikirim otomatis.');
-            const payload = { nisn: currUser.nisn, nama: currUser.nama, kelas: currUser.kelas, sesi: currUser.sesi, jawaban: jawabanSiswa, sessionToken: currUser.sessionToken };
-            const pending = { submissionId: buatIdPengirimanCBT_(), payload: payload, dibuat: new Date().toISOString() };
-            // Simpan salinan sebelum jaringan dipanggil; retry selalu memakai ID yang sama.
-            localStorage.setItem('cbt_submission_pending_' + currUser.nisn, JSON.stringify(pending));
+
+            const payload = {
+                nisn: currUser.nisn,
+                nama: currUser.nama,
+                kelas: currUser.kelas,
+                sesi: currUser.sesi,
+                jawaban: JSON.parse(JSON.stringify(jawabanSiswa || {})),
+                sessionToken: currUser.sessionToken
+            };
+            // Gunakan ID yang sama jika sudah ada kiriman tertunda di perangkat.
+            const key = 'cbt_submission_pending_' + currUser.nisn;
+            let pending = null;
+            try {
+                const raw = localStorage.getItem(key);
+                const existing = raw ? JSON.parse(raw) : null;
+                if (existing && existing.payload && existing.submissionId &&
+                    String(existing.payload.nisn) === String(currUser.nisn)) pending = existing;
+            } catch (ignored) {}
+
+            if (!pending) {
+                pending = { submissionId: buatIdPengirimanCBT_(), payload: payload, dibuat: new Date().toISOString() };
+                try {
+                    localStorage.setItem(key, JSON.stringify(pending));
+                } catch (e) {
+                    window.cbtSedangMengirim = false;
+                    showAlert('Penyimpanan Perangkat Gagal', 'Browser tidak dapat menyimpan salinan jawaban. Periksa ruang penyimpanan browser, lalu coba lagi.');
+                    return;
+                }
+            }
             kirimPayloadAntreanCBT_(pending);
         }
 
